@@ -1,0 +1,167 @@
+name: Kurotama sync and docker build
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+    - cron: '17 4 * * 1'
+    - cron: '17 5 1 * *'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to sync and build
+        type: choice
+        options: [develop, 1.17.x, 1.18.x]
+        default: develop
+      force:
+        description: Build even if nothing changed
+        type: boolean
+        default: false
+
+env:
+  IMAGE: kurotamastr/osticket
+  UPSTREAM_REPO: osTicket/osTicket
+  PHP_TAG: apache
+  ENABLE_DEVELOP_DAILY: 'false'
+  ENABLE_DEVELOP_WEEKLY: 'true'
+  ENABLE_DEVELOP_MONTHLY: 'false'
+  ENABLE_V1_17_DAILY: 'false'
+  ENABLE_V1_17_WEEKLY: 'false'
+  ENABLE_V1_17_MONTHLY: 'true'
+  ENABLE_V1_18_DAILY: 'false'
+  ENABLE_V1_18_WEEKLY: 'false'
+  ENABLE_V1_18_MONTHLY: 'true'
+  LATEST_DEVELOP: 'false'
+  LATEST_V1_17: 'false'
+  LATEST_V1_18: 'true'
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+        run: |
+          set -eu
+          branches="develop:DEVELOP 1.17.x:V1_17 1.18.x:V1_18"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            freq=manual
+          else
+            case "$CRON" in
+              '17 3 * * *') freq=daily ;;
+              '17 4 * * 1') freq=weekly ;;
+              '17 5 1 * *') freq=monthly ;;
+              *) echo "unknown cron: $CRON" >&2; exit 1 ;;
+            esac
+          fi
+          matrix='[]'
+          for entry in $branches; do
+            branch=${entry%%:*}
+            key=${entry##*:}
+            if [ "$freq" = manual ]; then
+              [ "$branch" = "$INPUT_BRANCH" ] || continue
+            else
+              var="ENABLE_${key}_$(echo "$freq" | tr a-z A-Z)"
+              [ "$(printenv "$var")" = true ] || continue
+            fi
+            latest=$(printenv "LATEST_${key}")
+            matrix=$(echo "$matrix" | jq -c --arg b "$branch" --arg t "$freq-$branch" --arg l "$latest" '. + [{branch:$b, tag:$t, latest:($l=="true")}]')
+          done
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Sync branch with upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          set -eu
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .fork)" = true ]; then
+            gh repo sync "$GITHUB_REPOSITORY" -b "$BRANCH"
+          else
+            git init -q sync && cd sync
+            git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+            git fetch -q origin "$BRANCH" && git fetch -q upstream "$BRANCH"
+            git checkout -q -B "$BRANCH" "origin/$BRANCH"
+            git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com merge --no-edit "upstream/$BRANCH"
+            git push origin "$BRANCH"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          path: fork
+          sparse-checkout: kurotama_docker
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          path: src
+
+      - name: Compute build state
+        id: state
+        run: |
+          set -eu
+          sha=$(git -C src rev-parse HEAD)
+          base=$(docker buildx imagetools inspect "php:${PHP_TAG}" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          TAG: ${{ matrix.tag }}
+          SHA: ${{ steps.state.outputs.sha }}
+          BASE: ${{ steps.state.outputs.base }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          labels=$(skopeo inspect --config "docker://$IMAGE:$TAG" 2>/dev/null | jq -c '.config.Labels // {}' || echo '{}')
+          old_sha=$(echo "$labels" | jq -r '."org.opencontainers.image.revision" // ""')
+          old_base=$(echo "$labels" | jq -r '."kurotama.base.digest" // ""')
+          if [ "$FORCE" != true ] && [ "$old_sha" = "$SHA" ] && [ "$old_base" = "$BASE" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.decide.outputs.build == 'true'
+
+      - name: Build and push
+        if: steps.decide.outputs.build == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: src
+          file: fork/kurotama_docker/php-apache/Dockerfile
+          build-contexts: kurotama=fork/kurotama_docker/php-apache
+          build-args: PHP_TAG=${{ env.PHP_TAG }}
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ matrix.tag }}
+            ${{ matrix.latest && format('{0}:latest', env.IMAGE) || '' }}
+          labels: |
+            org.opencontainers.image.revision=${{ steps.state.outputs.sha }}
+            kurotama.base.digest=${{ steps.state.outputs.base }}

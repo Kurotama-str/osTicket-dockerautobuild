@@ -1,0 +1,36 @@
+networks:
+  osticket_net:
+    name: osticket_net
+  osticket_db_net:
+    name: osticket_db_net
+services:
+  osticket:
+    container_name: osticket
+    depends_on:
+      - osticket-db
+    env_file:
+      - ./osticket.env
+    image: kurotamastr/osticket:latest
+    networks:
+      - osticket_net
+      - osticket_db_net
+    ports:
+      - '8080:80'
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /path/to/osticket/attachments:/var/www/html/attachments
+      - /path/to/osticket/config:/var/www/config
+  osticket-db:
+    container_name: osticket-db
+    env_file:
+      - ./osticket.env
+    image: mysql:lts
+    networks:
+      - osticket_db_net
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /path/to/osticket/mysql:/var/lib/mysql
