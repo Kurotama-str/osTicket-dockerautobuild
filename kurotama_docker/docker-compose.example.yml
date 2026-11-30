@@ -3,6 +3,7 @@ networks:
     name: osticket_net
   osticket_db_net:
     name: osticket_db_net
+    internal: true
 services:
   osticket:
     container_name: osticket

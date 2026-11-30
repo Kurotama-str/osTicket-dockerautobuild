@@ -1,4 +1,4 @@
-ARG PHP_TAG=apache
+ARG PHP_TAG=8.4-apache-bookworm
 FROM php:${PHP_TAG}
 
 RUN apt-get update \

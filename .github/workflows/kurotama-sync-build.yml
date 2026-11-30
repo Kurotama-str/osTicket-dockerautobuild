@@ -20,7 +20,7 @@ on:
 env:
   IMAGE: kurotamastr/osticket
   UPSTREAM_REPO: osTicket/osTicket
-  PHP_TAG: apache
+  PHP_TAG: 8.4-apache-bookworm
   ENABLE_DEVELOP_DAILY: 'false'
   ENABLE_DEVELOP_WEEKLY: 'true'
   ENABLE_DEVELOP_MONTHLY: 'false'
@@ -103,13 +103,13 @@ jobs:
             git push origin "$BRANCH"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: develop
           path: fork
           sparse-checkout: kurotama_docker
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.branch }}
           path: src
@@ -123,7 +123,7 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "base=$base" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -145,12 +145,12 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         if: steps.decide.outputs.build == 'true'
 
       - name: Build and push
         if: steps.decide.outputs.build == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: src
           file: fork/kurotama_docker/php-apache/Dockerfile
