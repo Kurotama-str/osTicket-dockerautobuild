@@ -16,6 +16,15 @@ else
 fi
 
 ln -sf "$conf" "$link"
+
+i18n_dir=/var/www/html/include/i18n
+loc_dir=/var/www/i18n
+find "$i18n_dir" -maxdepth 1 -type l -delete
+for pack in "$loc_dir"/*.phar "$loc_dir"/*/; do
+  [ -e "$pack" ] || continue
+  ln -sfn "${pack%/}" "$i18n_dir/$(basename "$pack")"
+done
+
 chown -R www-data:www-data "$conf_dir" /var/www/html/attachments
 
 exec docker-php-entrypoint "$@"
