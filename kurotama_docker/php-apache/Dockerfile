@@ -15,10 +15,10 @@ RUN apt-get update \
 COPY . /var/www/html
 COPY --from=kurotama docker-entrypoint.sh /usr/local/bin/kurotama-entrypoint.sh
 RUN chmod +x /usr/local/bin/kurotama-entrypoint.sh \
- && mkdir -p /var/www/config /var/www/i18n /var/www/html/attachments \
- && chown -R www-data:www-data /var/www/config /var/www/i18n /var/www/html/attachments
+ && mkdir -p /var/www/config /var/www/i18n /var/www/plugins /var/www/html/attachments \
+ && chown -R www-data:www-data /var/www/config /var/www/i18n /var/www/plugins /var/www/html/attachments
 
-VOLUME ["/var/www/config", "/var/www/i18n", "/var/www/html/attachments"]
+VOLUME ["/var/www/config", "/var/www/i18n", "/var/www/plugins", "/var/www/html/attachments"]
 
 ENTRYPOINT ["kurotama-entrypoint.sh"]
 CMD ["apache2-foreground"]

@@ -17,12 +17,14 @@ fi
 
 ln -sf "$conf" "$link"
 
-i18n_dir=/var/www/html/include/i18n
-loc_dir=/var/www/i18n
-find "$i18n_dir" -maxdepth 1 -type l -delete
-for pack in "$loc_dir"/*.phar "$loc_dir"/*/; do
-  [ -e "$pack" ] || continue
-  ln -sfn "${pack%/}" "$i18n_dir/$(basename "$pack")"
+for name in i18n plugins; do
+  target_dir=/var/www/html/include/$name
+  source_dir=/var/www/$name
+  find "$target_dir" -maxdepth 1 -type l -delete
+  for item in "$source_dir"/*.phar "$source_dir"/*/; do
+    [ -e "$item" ] || continue
+    ln -sfn "${item%/}" "$target_dir/$(basename "$item")"
+  done
 done
 
 chown -R www-data:www-data "$conf_dir" /var/www/html/attachments

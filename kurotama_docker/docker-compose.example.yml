@@ -1,5 +1,5 @@
 # Create the host directories first (replace /path/to/osticket with your real path):
-#   for d in attachments config localization; do sudo mkdir -p "/path/to/osticket/$d" && sudo chown 33:33 "/path/to/osticket/$d"; done
+#   for d in attachments config localization plugins; do sudo mkdir -p "/path/to/osticket/$d" && sudo chown 33:33 "/path/to/osticket/$d"; done
 # 33:33 is www-data inside the osticket container.
 networks:
   osticket_net:
@@ -26,7 +26,10 @@ services:
     volumes:
       - /path/to/osticket/attachments:/var/www/html/attachments
       - /path/to/osticket/config:/var/www/config
+      # Language packs (.phar), downloaded from https://osticket.com/download/
       - /path/to/osticket/localization:/var/www/i18n
+      # Plugins (.phar), downloaded from https://osticket.com/download/
+      - /path/to/osticket/plugins:/var/www/plugins
   osticket-db:
     container_name: osticket-db
     env_file:
